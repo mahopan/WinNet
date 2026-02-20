@@ -61,7 +61,9 @@ subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
 
   do j = 1, n
     col_start = ia(j)
+    if (col_start .lt. 0) cycle  ! empty column (filtered by netsolve)
     col_end   = ia(j+1) - 1
+    if (col_end .lt. col_start) cycle  ! also handle via next valid pointer
     do i = col_start, col_end
       row = ja(i)
       A_dense(row, j) = a(i)
@@ -117,8 +119,17 @@ subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
   allocate(X_umf(n), B_umf(n))
 
   ! Convert column pointers: Fortran 1-based → C 0-based
-  do i = 1, n+1
-    Ap(i) = int(ia(i) - 1, c_int)
+  ! Handle empty columns: netsolve() sets ia(j)=-1 for columns with no
+  ! non-zero entries after filtering. UMFPACK requires monotonically
+  ! non-decreasing column pointers, so fill empty columns with the
+  ! next valid pointer value.
+  Ap(n+1) = int(ia(n+1) - 1, c_int)
+  do i = n, 1, -1
+    if (ia(i) .lt. 0) then
+      Ap(i) = Ap(i+1)  ! empty column: same pointer as next column
+    else
+      Ap(i) = int(ia(i) - 1, c_int)
+    end if
   end do
 
   ! Convert row indices: Fortran 1-based → C 0-based
@@ -134,8 +145,9 @@ subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
   ! Copy RHS
   B_umf = b(1:n)
 
-  ! Set defaults
+  ! Set defaults and enable iterative refinement (matching PARDISO iparm(8)=10)
   call umfpack_di_defaults(Control)
+  Control(8) = 10.0d0  ! UMFPACK_IRSTEP = max 10 iterative refinement steps
 
   ! Symbolic factorization
   Symbolic = c_null_ptr
