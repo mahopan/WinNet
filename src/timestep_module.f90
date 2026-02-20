@@ -727,10 +727,6 @@ real(r_kind)           :: T9_conv      !< Convergence of the temperature
 
          ! exit if mass is conserved sufficiently well
          ! exit if mass is conserved sufficiently well
-         ! In NSE mode, relax mass tolerance: NSE composition has inherent ~1e-5
-         ! mass error that the NR cannot improve (weak rates conserve A).
-         if (evolution_mode .eq. EM_NSE .and. nr_count .ge. nr_mincount &
-             .and. dabs(m_tot-1d0) .lt. 1.d-3) exit newton_raphson
         !  if (((nr_count.ge.nr_mincount) .and. (dabs(m_tot-1d0).lt.nr_tol)) ) &
          if (((.not. heating_switch) .and. (nr_count.ge.nr_mincount) .and. (dabs(m_tot-1d0).lt.nr_tol))  &
              .or. &

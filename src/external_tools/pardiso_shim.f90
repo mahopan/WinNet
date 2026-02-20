@@ -66,7 +66,9 @@ subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
     if (col_end .lt. col_start) cycle  ! also handle via next valid pointer
     do i = col_start, col_end
       row = ja(i)
-      A_dense(row, j) = a(i)
+      ! Store transposed: CSC input but PARDISO expects CSR,
+      ! so we transpose to match PARDISO's interpretation
+      A_dense(j, row) = a(i)
     end do
   end do
 
@@ -168,8 +170,12 @@ subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
     return
   end if
 
-  ! Solve Ax = b
-  status = umfpack_di_solve(UMFPACK_A, Ap, Ai, Ax, X_umf, B_umf, &
+  ! Solve A'x = b (transpose) because netsolve() stores the Jacobian in CSC
+  ! format but PARDISO interprets ia/ja as CSR (row pointers/column indices).
+  ! This means PARDISO effectively solves the transposed system.
+  ! UMFPACK correctly interprets our input as CSC, so we must explicitly
+  ! request the transpose solve to match PARDISO's behavior.
+  status = umfpack_di_solve(UMFPACK_At, Ap, Ai, Ax, X_umf, B_umf, &
                              Numeric, Control, Info)
   call umfpack_di_free_numeric(Numeric)
   if (status /= UMFPACK_OK) then

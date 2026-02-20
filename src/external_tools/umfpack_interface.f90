@@ -16,6 +16,7 @@ module umfpack_interface
   integer(c_int), parameter :: UMFPACK_CONTROL = 20
   integer(c_int), parameter :: UMFPACK_INFO    = 90
   integer(c_int), parameter :: UMFPACK_A       = 0   ! Solve Ax=b
+  integer(c_int), parameter :: UMFPACK_At      = 1   ! Solve A'x=b (transpose)
   integer(c_int), parameter :: UMFPACK_OK      = 0
 
   interface
