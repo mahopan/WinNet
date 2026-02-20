@@ -203,6 +203,12 @@ subroutine winnse_descend(t9strt, t9fnl, rho, ye, yni, ypi, ysol)
       delt9 = 5.d-1*(t9fnl-t9hi)
    end if
 
+   ! Use smaller steps near the critical NSE freeze-out regime (T9 ~ 5-10 GK)
+   ! to avoid huge jumps in the Saha equation exponentials
+   if (abs(delt9) .gt. 2.d0 .and. t9 .lt. 15.d0) then
+      delt9 = sign(min(2.d0, abs(delt9)), delt9)
+   end if
+
    ynse = ysol
    yn0 = yni
    yp0 = ypi
@@ -231,7 +237,15 @@ subroutine winnse_descend(t9strt, t9fnl, rho, ye, yni, ypi, ysol)
       end if
 
 !-----make sure delt9 is not bigger than t9-t9fnl
-      delt9 = sign(min(2.d1,abs(delt9)),delt9)
+!     Use temperature-dependent max step: smaller steps at lower temperatures
+!     where Saha equation exponentials are more sensitive
+      if (abs(t9) .gt. 20.d0) then
+         delt9 = sign(min(2.d1,abs(delt9)),delt9)
+      elseif (abs(t9) .gt. 10.d0) then
+         delt9 = sign(min(5.d0,abs(delt9)),delt9)
+      else
+         delt9 = sign(min(1.d0,abs(delt9)),delt9)
+      end if
       delt9 = sign(min(abs(t9-t9fnl),abs(delt9)),delt9)
 
       if (dabs(delt9).lt.nse_delt_t9min)then
@@ -292,9 +306,14 @@ subroutine winnse_calc(t9, rho, ye, yn, yp, imax, kit)
     ! Calculate nse coefficients cnse
     call wincnse_calc(t9, rho)
 
-    ! Choose the NSE solver
+    ! Choose the NSE solver, with automatic fallback
     if (nse_solver .eq. 0) then
         call winnse_calc_NR(t9, rho, ye, yn, yp, imax, kit)
+        ! If NR fails, fallback to Powell's hybrid method
+        ! (NR already resets yn, yp to initial values on failure)
+        if (kit .gt. imax) then
+            call winnse_calc_hybrid_powell(t9, rho, ye, yn, yp, imax, kit)
+        end if
     elseif (nse_solver .eq. 1) then
         call winnse_calc_hybrid_powell(t9, rho, ye, yn, yp, imax, kit)
     else
@@ -420,6 +439,10 @@ subroutine winnse_calc_NR(t9, rho, ye, yn, yp, imax, kit)
    real(r_kind) :: tol,testk
    real(r_kind) :: atst,ztst,ytst,abar,zbar
    real(r_kind) :: infty              !< Infinity to check for overflows
+   real(r_kind) :: lambda             !< Line search damping factor
+   real(r_kind) :: f_new, g_new       !< Residuals at trial point
+   real(r_kind) :: res_old, res_new   !< Residual norms for line search
+   integer,parameter :: max_backtrack = 10 !< Max line search reductions
    integer      :: i,j
 
    infty = HUGE(infty)
@@ -521,14 +544,31 @@ subroutine winnse_calc_NR(t9, rho, ye, yn, yp, imax, kit)
                               "winnse_calc",450005)
       end if
 
-!-----update the abundances, check if positive
-      testyp = yp - delyp
-      testyn = yn - delyn
-
-      if ((testyp.gt.0.d0).and.(testyn.gt.0.d0)) then
-         yp = testyp
-         yn = testyn
-      else
+!-----update the abundances with backtracking line search
+      res_old = f**2 + g**2
+      lambda = 1.d0
+      do j = 0, max_backtrack
+         testyp = yp - lambda*delyp
+         testyn = yn - lambda*delyn
+         if ((testyp.gt.0.d0).and.(testyn.gt.0.d0)) then
+            ! Check if residual decreased (sufficient decrease condition)
+            ynse = cnse + nn*dlog(testyn) + zz*dlog(testyp)
+            if (maxval(ynse) .lt. dlog(infty)-5) then
+               ynse = dexp(ynse)
+               f_new = sum(zz*ynse) - ye
+               g_new = sum(aa*ynse) - 1.d0
+               res_new = f_new**2 + g_new**2
+               if (res_new .lt. res_old) then
+                  yp = testyp
+                  yn = testyn
+                  exit
+               end if
+            end if
+         end if
+         lambda = 0.5d0*lambda
+      end do
+      ! If all line search steps failed, give up on this iteration
+      if (j .gt. max_backtrack) then
          kit = imax+4
          exit
       end if
